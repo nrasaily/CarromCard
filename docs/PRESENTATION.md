@@ -1,0 +1,2 @@
+# Version 0.3 — presentation upgrade
+Two local players, custom names, three free board themes, sound effects, pause/resume, drawn playing cards, winner shot/foul summary and styled home menu. Existing wallet, fees and card rules are unchanged. Settings are device-local. This does not implement 3–8 players, AI, collision audio, animations, paid cosmetics or online accounts. The 52-card deck cannot deal seven cards to eight players without a rule change. Manual visual/audio testing is required.

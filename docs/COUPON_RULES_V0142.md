@@ -1,0 +1,2 @@
+# Coupon rules V0.14.2
+All players discard every card matching a pocketed rank (1=A, 11=J, 12=Q, 13=K). A sole empty hand wins. If multiple hands empty on the same pocket, the active shooter wins even if their own hand is not empty (provisional interpretation). Resolve pockets in detection order after motion settles; later pockets do not change the winner. Seven cards per player for 2–7 seats; existing eight-seat mode retains five. Existing respot, neutral penalty, provisional coin 19=Queen, striker foul and turn rotation retained. Start fresh matches after upgrade.

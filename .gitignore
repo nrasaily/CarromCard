@@ -1,0 +1,16 @@
+.godot/
+.DS_Store
+builds/
+.env
+.venv/
+__pycache__/
+*.pyc
+export_credentials.cfg
+
+# Development database, credentials, and generated local files
+.secret_key
+db.sqlite3*
+*.log
+*.tmp
+*.import
+export_credentials.cfg

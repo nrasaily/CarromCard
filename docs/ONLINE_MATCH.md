@@ -1,0 +1,2 @@
+# V0.9 two-player network prototype
+Create a capacity-2 room, join from another authenticated account, owner initializes the board, both open and ready, then shoot on your turn. The server computes settled positions and private hands; clients poll every two seconds. This is not animated synchronized physics; separate prototype simulator, no online entry fees, one match per room, no eight-player online mode yet. Create a new room for rematches. Keep server on localhost for testing. PostgreSQL concurrency and security/load testing required before production.

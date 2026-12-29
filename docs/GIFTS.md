@@ -1,0 +1,2 @@
+# V0.13.6 Gifts
+Browser pilot at /api/gifts/demo/. Accepted friends only. Demo credits require DEBUG and explicit demo opt-in; verified credits are reserved for future payment verification. Gifts are non-transferable collectibles and never credit recipient wallets. The server sets prices, atomically debits eligible bucket and total, and records a unique request ID and ledger entry. History is participant-only. Browser polls every ten seconds for new gifts. No in-game integration, public collection, or cash redemption. Retry uncertain requests in the same tab.

@@ -1,0 +1,2 @@
+# Local demo economy
+5000 coins per local wallet, 500 daily, six simulated packages. Room access is a fixed fee, not a wager; no prizes, withdrawals or real payments. Practice remains free. No account, server authority, receipt validation or anti-tamper protection yet. Local dates and save files can be manipulated. Other proposed rewards, 2–8 players, graphical cards, sound and production payment integration remain future work. Existing gameplay is unchanged.
