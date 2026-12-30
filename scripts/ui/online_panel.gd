@@ -14,7 +14,13 @@ var room_name: LineEdit
 var capacity: SpinBox
 var account: Label
 var actions: Array[Button] = []
+var was_authenticated: bool = false
+var report_reason: OptionButton
+var report_detail: LineEdit
+var deletion_password: LineEdit
+var deletion_confirmation: LineEdit
 func _ready() -> void:
+    layout_direction = Control.LAYOUT_DIRECTION_LTR
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     var bg = ColorRect.new()
     bg.color = Color("101c29")
@@ -84,6 +90,14 @@ func _ready() -> void:
     action("REFRESH MY MATCH HISTORY",show_match_history)
     history_rows = VBoxContainer.new()
     body.add_child(history_rows)
+    label("ACCOUNT PRIVACY",28)
+    label("Deletion requests require review. Sending a request does not erase your account.",18)
+    action("CHECK DELETION REQUEST",func(): await perform("account/deletion-request/"))
+    deletion_password = field("Current account password",128)
+    deletion_password.secret = true
+    deletion_confirmation = field("Type DELETE or CANCEL to confirm",6)
+    action("REQUEST ACCOUNT DELETION",func(): await deletion_action("request"))
+    action("CANCEL DELETION REQUEST",func(): await deletion_action("cancel"))
     label("SERVER WALLET",28)
     action("BALANCE & TRANSACTION HISTORY",func(): await perform("wallet/"))
     action("CLAIM DAILY REWARD +500",func(): await perform("wallet/daily/",HTTPClient.METHOD_POST))
@@ -96,6 +110,14 @@ func _ready() -> void:
     action("ACCEPT FRIEND REQUEST ID",accept_friend)
     action("BLOCK PLAYER ID",func(): await target_action("block/"))
     action("UNBLOCK PLAYER ID",func(): await target_action("block/",HTTPClient.METHOD_DELETE))
+    label("REPORT PLAYER (TARGET ACCOUNT ID)",22)
+    report_reason = OptionButton.new()
+    for reason in ["Abusive behavior","Suspected cheating","Spam","Other"]:
+        report_reason.add_item(reason)
+    body.add_child(report_reason)
+    report_detail = field("Optional details (max 500 characters)",500)
+    action("SEND PRIVATE REPORT",report_player)
+    action("MY REPORT STATUS",func(): await perform("account/reports/"))
     message = field("Private message (max 500 characters)",500)
     action("SEND PRIVATE MESSAGE",send_message)
     action("REFRESH MESSAGES",func(): await perform("messages/"))
@@ -131,6 +153,8 @@ func _ready() -> void:
     action("OWNER: INITIALIZE MATCH",func(): await board_action("",HTTPClient.METHOD_POST))
     action("OPEN / RESUME MATCH",func(): await board_action(""))
     action("READY FOR MATCH",func(): await board_action("ready/",HTTPClient.METHOD_POST))
+    connection_status = label("Not connected to a match",20)
+    turn_clock = label("",20)
     board_info = label("Join a room first.",22)
     roster_rows = VBoxContainer.new()
     body.add_child(roster_rows)
@@ -139,8 +163,13 @@ func _ready() -> void:
     board_slider("Position",90,510,300,func(v): online_board.sx=v; online_board.queue_redraw())
     board_slider("Angle",-85,85,0,func(v): online_board.angle=v; online_board.queue_redraw())
     board_slider("Power",5,100,65,func(v): online_board.power=v; online_board.queue_redraw())
-    action("SHOOT ONLINE",online_shoot)
-    action("STOP MATCH REFRESH",func(): active_room=0)
+    shoot_button = action("SHOOT ONLINE",online_shoot)
+    rematch_status = label("",20)
+    vote_button = action("VOTE FOR REMATCH",func(): await vote_rematch(true))
+    withdraw_button = action("WITHDRAW REMATCH VOTE",func(): await vote_rematch(false))
+    open_rematch_button = action("OPEN NEW REMATCH",open_rematch)
+    action("STOP MATCH REFRESH",stop_board)
+    update_match_controls()
     label("LIVE COMMUNICATION",28)
     live_status = label("Live socket disconnected",20)
     search_field = field("Search username",80)
@@ -178,7 +207,7 @@ func field(hint: String, limit: int) -> LineEdit:
     f.add_theme_font_size_override("font_size",23)
     body.add_child(f)
     return f
-func action(value: String, callback: Callable) -> void:
+func action(value: String, callback: Callable) -> Button:
     var b = Button.new()
     b.text = value
     b.custom_minimum_size.y = 55
@@ -186,9 +215,12 @@ func action(value: String, callback: Callable) -> void:
     b.pressed.connect(callback)
     body.add_child(b)
     actions.append(b)
+    return b
 func lock(value: bool) -> void:
     for b in actions:
         b.disabled = value
+    if not value:
+        update_match_controls()
 func perform(endpoint: String, method: int = HTTPClient.METHOD_GET, data: Dictionary = {}, auth: bool = true, show_result: bool = true) -> Dictionary:
     if auth and api.access.is_empty():
         status.text = "Please log in first."
@@ -212,6 +244,7 @@ func register_player() -> void:
     if result.code == 201:
         status.text = "Account created. Enter your password again to log in."
 func login_player() -> void:
+    if api.busy: return
     var payload = {"username":username.text.strip_edges(),"password":password.text}
     password.clear()
     logout_player()
@@ -219,6 +252,7 @@ func login_player() -> void:
     output.clear()
     if result.code == 200 and result.data is Dictionary and result.data.has("access"):
         api.access = str(result.data.access)
+        was_authenticated = true
         api.refresh_token = str(result.data.get("refresh",""))
         var profile: Dictionary = await perform("me/")
         if profile.code == 200 and profile.data is Dictionary:
@@ -228,6 +262,7 @@ func login_player() -> void:
     else:
         status.text = "Login failed. Check credentials and connection."
 func logout_player() -> void:
+    was_authenticated = false
     api.logout()
     account.text = "Guest — no online session"
     avatar_picture.texture = null
@@ -235,18 +270,19 @@ func logout_player() -> void:
     clear_rows(roster_rows)
     clear_rows(presence_rows)
     clear_rows(history_rows)
-    active_room = 0
-    roster_signature = ""
+    stop_board()
     board_room.clear()
-    online_board.state = {}
-    online_board.queue_redraw()
     board_info.text = "Signed out."
     target.clear()
     invite_room.clear()
     private_code_field.clear()
+    deletion_password.clear()
+    deletion_confirmation.clear()
+    report_detail.clear()
     avatar_choices.clear()
     output.clear()
     status.text = "Signed out locally."
+    update_match_controls()
 func id_value() -> int:
     if not target.text.is_valid_int() or int(target.text) < 1:
         status.text = "Enter a positive numeric ID."
@@ -260,6 +296,34 @@ func accept_friend() -> void:
     var id = id_value()
     if id > 0:
         await perform("friends/%d/accept/" % id,HTTPClient.METHOD_POST)
+func deletion_action(kind: String) -> void:
+    if api.access.is_empty() or api.busy: return
+    var expected: String = "DELETE" if kind=="request" else "CANCEL"
+    var confirmation: String = deletion_confirmation.text.strip_edges()
+    if confirmation!=expected or deletion_password.text.is_empty():
+        status.text = "Enter your current password and type " + expected
+        return
+    var payload = {"action":kind,"password":deletion_password.text,"confirmation":confirmation}
+    deletion_password.clear()
+    deletion_confirmation.clear()
+    var result: Dictionary = await perform("account/deletion-request/",HTTPClient.METHOD_POST,payload,true,false)
+    if result.code==200 and result.data is Dictionary:
+        status.text = "Deletion request: " + str(result.data.get("state","none")) + ". No data erased."
+    elif result.data is Dictionary:
+        status.text = str(result.data.get("detail","Could not update request."))
+
+func report_player() -> void:
+    if api.access.is_empty() or api.busy: return
+    var id: int = id_value()
+    if id<=0: return
+    var reasons: Array[String] = ["abuse","cheating","spam","other"]
+    var result: Dictionary = await perform("account/reports/",HTTPClient.METHOD_POST,{"user_id":id,"reason":reasons[report_reason.selected],"detail":report_detail.text},true,false)
+    if result.code in [200,201]:
+        report_detail.clear()
+        status.text = "Report received for moderator review."
+    elif result.data is Dictionary:
+        status.text = str(result.data.get("detail","Could not send report."))
+
 func send_message() -> void:
     var id = id_value()
     if id > 0 and not message.text.strip_edges().is_empty():
@@ -287,10 +351,13 @@ var authenticated_socket: bool = false
 var socket_token: String = ""
 func _process(_delta: float) -> void:
     poll_board(_delta)
+    update_match_controls()
     tick_presence(_delta)
     if not is_instance_valid(live_status):
         return
     if api.access.is_empty():
+        if was_authenticated:
+            logout_player()
         clear_rows(history_rows)
         if socket != null:
             socket.close()
@@ -312,8 +379,8 @@ func _process(_delta: float) -> void:
         socket_token = api.access
         authenticated_socket = false
         if not OS.has_feature("web"):
-            socket.handshake_headers = PackedStringArray(["Origin: http://127.0.0.1:8000"])
-        var url = api.base.trim_suffix("api/").replace("https://","wss://").replace("http://","ws://") + "ws/player/"
+            socket.handshake_headers = PackedStringArray(["Origin: " + api.origin()])
+        var url = api.origin().replace("https://","wss://").replace("http://","ws://") + "/ws/player/"
         if socket.connect_to_url(url) != OK:
             socket = null
             retry_at = Time.get_ticks_msec() + 5000
@@ -333,6 +400,10 @@ func _process(_delta: float) -> void:
             retry_at = Time.get_ticks_msec() + 3000
             live_status.text = "Disconnected — reconnecting. Refresh profile if token expired."
 func live_event(value: Dictionary) -> void:
+    if value.get("event") == "board_changed":
+        if active_room != 0 and int(value.get("room_id",0)) == active_room:
+            board_elapsed = retry_delay
+        return
     if value.get("event") == "authenticated":
         live_status.text = "Live connection authenticated"
         return
@@ -382,6 +453,18 @@ var board_info: Label
 var online_board
 var active_room: int = 0
 var board_elapsed: float = 0.0
+var retry_delay: float = 2.0
+var board_connected: bool = false
+var deadline_ticks: int = 0
+var connection_status: Label
+var turn_clock: Label
+var rematch_status: Label
+var shoot_button: Button
+var vote_button: Button
+var withdraw_button: Button
+var open_rematch_button: Button
+var room_generation: int = 0
+
 func board_slider(caption_value: String, low: float, high: float, initial_value: float, callback: Callable) -> void:
     label(caption_value,20)
     var slider = HSlider.new()
@@ -391,41 +474,154 @@ func board_slider(caption_value: String, low: float, high: float, initial_value:
     slider.custom_minimum_size.y=40
     slider.value_changed.connect(callback)
     body.add_child(slider)
+
+func stop_board() -> void:
+    room_generation += 1
+    active_room = 0
+    board_connected = false
+    retry_delay = 2.0
+    board_elapsed = 0.0
+    deadline_ticks = 0
+    roster_signature = ""
+    clear_rows(roster_rows)
+    if is_instance_valid(online_board):
+        online_board.clear_board()
+    if is_instance_valid(connection_status):
+        connection_status.text = "Match refresh stopped"
+        board_info.text = "Open a room to reconnect."
+        turn_clock.text = ""
+        rematch_status.text = ""
+
+func board_endpoint(room_id: int, suffix: String = "", method: int = HTTPClient.METHOD_GET) -> String:
+    var path = "rooms/%d/board/" % room_id + suffix
+    if method == HTTPClient.METHOD_GET and suffix.is_empty() and not online_board.state.is_empty():
+        path += "?after_revision=%d" % int(online_board.state.get("revision",0))
+    return path
+
 func board_action(suffix: String, method: int = HTTPClient.METHOD_GET, data: Dictionary = {}) -> void:
+    if api.busy or api.access.is_empty(): return
     if not board_room.text.is_valid_int() or int(board_room.text)<1:
         status.text="Enter a valid room ID."
         return
     var room_id = int(board_room.text)
-    var result: Dictionary = await perform("rooms/%d/board/" % room_id + suffix,method,data,true,false)
-    if result.code==200 and result.data is Dictionary:
-        active_room=room_id
+    if active_room != room_id:
+        stop_board()
+        active_room = room_id
+    var request_room_generation = room_generation
+    var result: Dictionary = await perform(board_endpoint(room_id,suffix,method),method,data,true,false)
+    if active_room!=room_id or room_generation!=request_room_generation or api.access.is_empty():
+        return
+    apply_board_result(result)
+
+func apply_board_result(result: Dictionary) -> void:
+    if result.code==200 and result.data is Dictionary and result.data.has_all(["ids","ready","turn","revision","coins","hand","you"]):
+        board_connected = true
+        retry_delay = 2.0
+        board_elapsed = 0.0
+        connection_status.text = "Connected • room #%d" % active_room
         update_board(result.data)
+        return
+    board_connected = false
+    if result.code in [401,403,404]:
+        stop_board()
+        connection_status.text = "Room unavailable or session expired."
+    elif result.code == 409 and online_board.state.is_empty():
+        stop_board()
+        connection_status.text = "Room has not started. The owner must initialize it."
+    elif result.code==0 or result.code==429 or result.code>=500:
+        retry_delay = minf(20.0,maxf(2.0,retry_delay*2.0))
+        board_elapsed = 0.0
+        connection_status.text = "Connection interrupted • retrying automatically in %d s" % int(retry_delay)
     else:
-        board_info.text=str(result.data)
+        # Conflicting/stale actions must refresh, never send another shot blindly.
+        retry_delay = 2.0
+        board_elapsed = retry_delay
+        connection_status.text = "Refreshing match state"
+        if result.data is Dictionary:
+            status.text = str(result.data.get("detail","Action unavailable"))
+
 func update_board(value: Dictionary) -> void:
+    if not online_board.state.is_empty() and int(value.revision)<int(online_board.state.revision):
+        return
+    if value.ids.is_empty() or int(value.turn)<0 or int(value.turn)>=value.ids.size():
+        return
     render_roster(value)
-    online_board.state=value
-    online_board.queue_redraw()
+    online_board.apply_snapshot(value)
+    deadline_ticks = 0
+    if value.get("turn_deadline") != null and value.get("server_time") != null:
+        var remaining: float = maxf(0.0,float(value.turn_deadline)-float(value.server_time))
+        deadline_ticks = Time.get_ticks_msec()+int(remaining*1000.0)
     board_info.text="Ready: %d/%d | Turn: player %s | Your ID: %s\nHand: %s\nLast pockets: %s" % [value.ready.size(),value.ids.size(),str(value.ids[int(value.turn)]),str(value.you),str(value.hand),str(value.last)]
-    if value.winner!=null:
+    if value.get("last_event") is Dictionary and value.last_event.get("kind")=="timeout":
+        board_info.text += "\nPrevious turn timed out; no cards were changed."
+    if value.get("winner")!=null:
         board_info.text += "\nWinner: " + str(value.winner)
+    update_match_controls()
+
+func can_shoot() -> bool:
+    if not is_instance_valid(online_board) or not board_connected or api.busy or api.access.is_empty() or active_room==0:
+        return false
+    var value: Dictionary = online_board.state
+    if value.is_empty() or value.get("winner")!=null or online_board.is_replaying():
+        return false
+    if int(board_room.text)!=active_room or value.ready.size()!=value.ids.size():
+        return false
+    if deadline_ticks>0 and Time.get_ticks_msec()>=deadline_ticks:
+        return false
+    return int(value.ids[int(value.turn)])==int(value.you)
+
+func update_match_controls() -> void:
+    if not is_instance_valid(shoot_button): return
+    shoot_button.disabled = not can_shoot()
+    var state: Dictionary = online_board.state
+    var ended: bool = not state.is_empty() and state.get("winner")!=null
+    var rematch_id: int = int(state.get("rematch_room_id",0)) if state.get("rematch_room_id")!=null else 0
+    var votes: Array = state.get("rematch_votes",[])
+    var eligible: bool = board_connected and not api.busy and not api.access.is_empty() and ended and active_room>0 and int(board_room.text)==active_room
+    var voted: bool = state.get("you") in votes
+    vote_button.disabled = not eligible or voted or rematch_id>0
+    withdraw_button.disabled = not eligible or not voted or rematch_id>0
+    open_rematch_button.disabled = not eligible or rematch_id<=0
+    rematch_status.text = ("Rematch ready • room #%d" % rematch_id) if rematch_id>0 else ("Rematch votes: %d/%d" % [votes.size(),state.get("ids",[]).size()] if ended else "")
+    turn_clock.text = ""
+    if deadline_ticks>0 and not ended:
+        var seconds: int = maxi(0,int(ceil(float(deadline_ticks-Time.get_ticks_msec())/1000.0)))
+        turn_clock.text = ("Turn ends in %d s" % seconds) if seconds>0 else "Turn expired • waiting for server"
+
 func online_shoot() -> void:
-    if online_board.state.is_empty() or active_room!=int(board_room.text): return
-    await board_action("shoot/",HTTPClient.METHOD_POST,{"revision":online_board.state.revision,"x":online_board.sx,"angle":online_board.angle,"power":online_board.power})
+    if not can_shoot(): return
+    var request_id: String = Crypto.new().generate_random_bytes(16).hex_encode()
+    await board_action("shoot/",HTTPClient.METHOD_POST,{"revision":online_board.state.revision,"x":online_board.sx,"angle":online_board.angle,"power":online_board.power,"request_id":request_id})
+
+func vote_rematch(accept: bool) -> void:
+    if active_room==0 or not board_connected or int(board_room.text)!=active_room: return
+    await board_action("rematch/",HTTPClient.METHOD_POST,{"accept":accept})
+
+func open_rematch() -> void:
+    if online_board.state.get("rematch_room_id")==null or not board_connected: return
+    var id: int = int(online_board.state.rematch_room_id)
+    if id>0:
+        board_room.text=str(id)
+        await board_action("")
+
 func poll_board(delta: float) -> void:
     if not is_instance_valid(online_board) or active_room==0: return
     if api.access.is_empty():
-        active_room=0
-        online_board.state={}
-        online_board.queue_redraw()
+        stop_board()
         board_info.text="Signed out."
         return
     board_elapsed+=delta
-    if board_elapsed<2.0 or api.busy: return
+    if board_elapsed<retry_delay or api.busy: return
     board_elapsed=0.0
-    var room_id=active_room
-    var result: Dictionary=await api.request(self,"rooms/%d/board/" % room_id)
-    if result.code==200 and active_room==room_id and not api.access.is_empty(): update_board(result.data)
+    var room_id: int = active_room
+    var request_room_generation: int = room_generation
+    var result: Dictionary
+    if board_connected and deadline_ticks>0 and Time.get_ticks_msec()>=deadline_ticks and not online_board.state.is_empty():
+        result=await api.request(self,"rooms/%d/board/timeout/" % room_id,HTTPClient.METHOD_POST,{"revision":online_board.state.revision})
+    else:
+        result=await api.request(self,board_endpoint(room_id))
+    if active_room==room_id and room_generation==request_room_generation and not api.access.is_empty():
+        apply_board_result(result)
 
 func quick_match() -> void:
     var result: Dictionary = await perform("matchmaking/",HTTPClient.METHOD_POST,{"capacity":int(capacity.value)})
@@ -542,12 +738,12 @@ func render_match_history(rows: Array) -> void:
             str(entry.get("room_name","Room")), outcome, int(entry.get("player_count",0)),
             int(entry.get("room_id",0)), str(entry.get("room_created_at","")).left(10)]
         history_rows.add_child(summary)
-        if entry.get("can_resume",false):
-            var resume = Button.new()
-            resume.text = "RESUME ROOM #%d" % int(entry.get("room_id",0))
-            resume.custom_minimum_size.y = 48
-            resume.pressed.connect(resume_history_room.bind(int(entry.get("room_id",0))))
-            history_rows.add_child(resume)
+        var resume = Button.new()
+        var verb: String = "RESUME ROOM" if entry.get("can_resume",false) else "VIEW RESULT / REMATCH"
+        resume.text = "%s #%d" % [verb,int(entry.get("room_id",0))]
+        resume.custom_minimum_size.y = 48
+        resume.pressed.connect(resume_history_room.bind(int(entry.get("room_id",0))))
+        history_rows.add_child(resume)
 func resume_history_room(room_id: int) -> void:
     if api.access.is_empty() or api.busy or room_id < 1:
         return

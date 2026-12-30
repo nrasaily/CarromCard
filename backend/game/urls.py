@@ -39,3 +39,9 @@ urlpatterns += [path('gifts/',gift_views.gifts),path('gifts/catalog/',gift_views
 
 # Personal match history (read-only; no public spectator access).
 urlpatterns += [path('profiles/me/match-history/',profile_views.my_match_history)]
+
+urlpatterns += [path("rooms/<int:pk>/board/timeout/",om.advance_timeout),path("rooms/<int:pk>/board/rematch/",om.rematch)]
+
+from . import account_safety
+urlpatterns += [path('account/reports/',account_safety.reports),
+                path('account/deletion-request/',account_safety.deletion_request)]

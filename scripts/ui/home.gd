@@ -13,6 +13,8 @@ var game: Node
 var menu: Control
 var overlay: CanvasLayer
 var preferences = ConfigFile.new()
+const LocaleMenu = preload("res://scripts/ui/localization.gd")
+var language: String = "en"
 var first_name: String = "Player 1"
 var second_name: String = "Player 2"
 var sound_enabled: bool = true
@@ -119,11 +121,16 @@ func load_preferences() -> void:
         second_name = str(preferences.get_value("players", "second", "Player 2"))
         sound_enabled = bool(preferences.get_value("settings", "sound", true))
         board_style = clampi(int(preferences.get_value("settings", "board", 0)), 0, 2)
+        language = str(preferences.get_value("settings","language","en"))
+        if not language in LocaleMenu.LOCALES:
+            language = "en"
+    LocaleMenu.apply(language)
 func save_preferences() -> void:
     preferences.set_value("players", "first", first_name)
     preferences.set_value("players", "second", second_name)
     preferences.set_value("settings", "sound", sound_enabled)
     preferences.set_value("settings", "board", board_style)
+    preferences.set_value("settings", "language", language)
     if preferences.save("user://presentation_v1.cfg") != OK:
         notice.text = "Could not save settings."
 func show_settings() -> void:
@@ -169,13 +176,13 @@ func _ready() -> void:
     show_home()
 func make_label(value: String, size_value: int = 24) -> Label:
     var label = Label.new()
-    label.text = value
+    label.text = tr(value)
     label.add_theme_font_size_override("font_size", size_value)
     label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     return label
 func button(value: String, callback: Callable) -> Button:
     var b = Button.new()
-    b.text = value
+    b.text = tr(value)
     b.custom_minimum_size.y = 66
     b.add_theme_font_size_override("font_size", 22)
     var primary = value.begins_with("PLAY FREE")
@@ -233,8 +240,8 @@ func shell(title: String) -> void:
     content.add_child(notice)
     refresh_wallet()
 func refresh_wallet() -> void:
-    balance_label.text = "COIN WALLET  •  %d" % wallet.balance if wallet_ok else "Wallet unavailable"
-    notice.text = wallet.error if not wallet.error.is_empty() else "Local demo • no real payments or cash value"
+    balance_label.text = tr("COIN WALLET  •  %d") % wallet.balance if wallet_ok else tr("Wallet unavailable")
+    notice.text = wallet.error if not wallet.error.is_empty() else tr("Local demo • no real payments or cash value")
 func section_title(value: String) -> void:
     var label = make_label(value, 18)
     label.modulate = Color("a8c1d8")
@@ -242,7 +249,7 @@ func section_title(value: String) -> void:
 func show_home() -> void:
     shell("CARROM CARD")
     content.add_child(make_label("THE BOARD IS YOURS", 32))
-    content.add_child(make_label("Skill, strategy and cards • %d players • %d bots" % [seats,bots], 20))
+    content.add_child(make_label(tr("Skill, strategy and cards • %d players • %d bots") % [seats,bots], 20))
     button("PLAY FREE — PRACTICE", func(): start_game("Practice"))
     button("SELECT GAME ROOM", show_rooms)
     section_title("PLAY & CONNECT")
@@ -257,7 +264,8 @@ func show_home() -> void:
     button("MATCH HISTORY",show_matches)
     button("PLAYERS & SETTINGS", show_settings)
     button("HOW TO PLAY", show_help)
-    content.add_child(make_label("V0.12 • Local wallet • No real payments, wagering or cash prizes.", 18))
+    button("LANGUAGE",show_language)
+    content.add_child(make_label("Practice and rooms use virtual coins only.",18))
 func claim_reward() -> void:
     if wallet_ok:
         wallet.claim_daily(Time.get_date_string_from_system())
@@ -300,10 +308,31 @@ func show_history() -> void:
         var entry: String = "%+d  •  %s\n%s" % [int(item.get("amount",0)),str(item.get("reason","")),str(item.get("date",""))]
         content.add_child(make_label(entry, 20))
     button("BACK", show_home)
+func show_language() -> void:
+    shell("LANGUAGE")
+    # Native language names are shown regardless of current translation.
+    for i in range(LocaleMenu.LOCALES.size()):
+        var choice = button(LocaleMenu.LANGUAGES[i],select_language.bind(LocaleMenu.LOCALES[i]))
+        choice.disabled = LocaleMenu.LOCALES[i]==language
+    button("BACK",show_home)
+func select_language(new_language: String) -> void:
+    if not new_language in LocaleMenu.LOCALES: return
+    language = new_language
+    LocaleMenu.apply(language)
+    save_preferences()
+    show_home()
 func show_help() -> void:
     shell("HOW TO PLAY")
-    content.add_child(make_label("Two to eight players share one deck. Two to six receive seven cards each; seven or eight receive five each. Reveal your hand on your turn. Move the striker, adjust angle and power, then press SHOOT. Pocket matching numbered coins to remove cards. Neutral coins and striker fouls carry penalties. The first empty hand wins under the current prototype rules.", 24))
-    button("BACK", show_home)
+    for step in [
+        ["1. Deal cards","For 2–7 players, deal seven cards each. Eight players receive five each."],
+        ["2. Aim and shoot","Move the striker along the baseline. Adjust angle and power, then shoot."],
+        ["3. Match ranks","Coins 1–13 match A–K; coin 19 matches Q. Pocketing a rank removes every matching card from all hands."],
+        ["4. Fouls and winning","Neutral coins 14–18 and a pocketed striker cause a penalty card when available. The first empty hand wins; if several hands empty together, the shooter wins (provisional rule)."]
+    ]:
+        content.add_child(make_label(step[0],26))
+        content.add_child(make_label(step[1],21))
+    button("PLAY FREE — PRACTICE",func(): start_game("Practice"))
+    button("BACK",show_home)
 func start_game(room: String) -> void:
     var cost: int = int(ROOMS.get(room,0))
     if cost > 0 and (not wallet_ok or not wallet.enter_room(cost,room)):
@@ -325,13 +354,13 @@ func start_game(room: String) -> void:
     overlay.layer = 10
     add_child(overlay)
     var back = Button.new()
-    back.text = "HOME"
+    back.text = tr("HOME")
     back.position = Vector2(650, 12)
     back.size = Vector2(105, 42)
     overlay.add_child(back)
     back.pressed.connect(leave_game)
     var chat = Button.new()
-    chat.text = "CHAT"
+    chat.text = tr("CHAT")
     chat.position = Vector2(535,12)
     chat.size = Vector2(105,42)
     chat.process_mode = Node.PROCESS_MODE_ALWAYS

@@ -23,7 +23,7 @@ var card_strip: Control
 var pause_button: Button
 func toggle_pause() -> void:
     get_tree().paused = not get_tree().paused
-    pause_button.text = "RESUME" if get_tree().paused else "PAUSE"
+    pause_button.text = tr("RESUME") if get_tree().paused else tr("PAUSE")
 func _exit_tree() -> void:
     if is_instance_valid(pause_button) and get_tree() != null:
         get_tree().paused = false
@@ -91,7 +91,7 @@ func make_label(point: Vector2, dimensions: Vector2, font_size: int) -> Label:
     return item
 func make_button(title: String, point: Vector2, dimensions: Vector2) -> Button:
     var item = Button.new()
-    item.text = title
+    item.text = tr(title)
     item.position = point
     item.size = dimensions
     item.add_theme_font_size_override("font_size",20)
@@ -124,10 +124,10 @@ func make_slider(point: Vector2, dimensions: Vector2, low: float, high: float, i
     add_child(item)
     return item
 func update_position_label() -> void:
-    position_label.text = "POS: %d%%" % int(round((slider.value - 190.0) / 420.0 * 100.0))
+    position_label.text = tr("POS: %d%%") % int(round((slider.value - 190.0) / 420.0 * 100.0))
 func publish_aim() -> void:
-    angle_label.text = "ANGLE: %d°" % int(angle_slider.value)
-    power_label.text = "POWER: %d%%" % int(power_slider.value)
+    angle_label.text = tr("ANGLE: %d°") % int(angle_slider.value)
+    power_label.text = tr("POWER: %d%%") % int(power_slider.value)
     aim_changed.emit(angle_slider.value,power_slider.value)
 func refresh(summary: String, cards: String, message: String, phase: int, x: float) -> void:
     info.text = summary

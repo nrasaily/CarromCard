@@ -67,3 +67,42 @@ class Gift(models.Model):
     created = models.DateTimeField(auto_now_add=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=['sender','request_id'],name='unique_gift_request'),models.CheckConstraint(condition=~Q(sender=F('recipient')),name='gift_no_self'),models.CheckConstraint(condition=Q(cost__gt=0),name='gift_positive_cost')]
+
+
+class QuickMatchGate(models.Model):
+    """Serialize queue selection per player capacity on PostgreSQL."""
+    capacity = models.PositiveSmallIntegerField(primary_key=True)
+
+
+class PlayerReport(models.Model):
+    class Reason(models.TextChoices):
+        ABUSE = 'abuse', 'Abusive behavior'
+        CHEATING = 'cheating', 'Suspected cheating'
+        SPAM = 'spam', 'Spam'
+        OTHER = 'other', 'Other'
+    class State(models.TextChoices):
+        OPEN = 'open', 'Open'
+        REVIEWED = 'reviewed', 'Reviewed'
+        DISMISSED = 'dismissed', 'Dismissed'
+    reporter = models.ForeignKey(U,on_delete=models.CASCADE,related_name='filed_carrom_reports')
+    subject = models.ForeignKey(U,on_delete=models.CASCADE,related_name='received_carrom_reports')
+    reason = models.CharField(max_length=16,choices=Reason.choices)
+    detail = models.CharField(max_length=500,blank=True,default='')
+    state = models.CharField(max_length=16,choices=State.choices,default=State.OPEN)
+    created = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=~Q(reporter=F('subject')),name='report_no_self'),
+            models.UniqueConstraint(fields=['reporter','subject','reason'],condition=Q(state='open'),name='unique_open_player_report'),
+        ]
+
+
+class AccountDeletionRequest(models.Model):
+    """Request queue, not automated account erasure."""
+    class State(models.TextChoices):
+        PENDING = 'pending', 'Pending review'
+        CANCELLED = 'cancelled', 'Cancelled'
+    user = models.OneToOneField(U,on_delete=models.CASCADE,related_name='carrom_deletion_request')
+    state = models.CharField(max_length=16,choices=State.choices,default=State.PENDING)
+    created = models.DateTimeField(auto_now_add=True)
+    updated = models.DateTimeField(auto_now=True)

@@ -10,7 +10,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
-from .models import Profile, Wallet, CoinTransaction, Friendship, Block, Message, Room, Match
+from .models import Profile, Wallet, CoinTransaction, Friendship, Block, Message, Room, Match, OnlineBoard
 from .services import welcome,daily,blocked,friends
 User = get_user_model()
 from .avatars import choose, CATALOG
@@ -124,7 +124,10 @@ def join(request,pk):
     with transaction.atomic():
         room=get_object_or_404(Room.objects.select_for_update(),pk=pk,private_code__isnull=True)
         if room.members.filter(pk=request.user.pk).exists(): return Response({'joined':True})
-        if room.members.count()>=room.capacity: return Response({'detail':'Room full'},status=409)
+        members=list(room.members.values_list('pk',flat=True))
+        if Block.objects.filter(Q(owner=request.user,target_id__in=members)|Q(target=request.user,owner_id__in=members)).exists():
+            return Response({'detail':'Room unavailable'},status=404)
+        if len(members)>=room.capacity or OnlineBoard.objects.filter(room=room).exists(): return Response({'detail':'Room full or already started'},status=409)
         room.members.add(request.user)
     return Response({'joined':True})
 @api_view(['GET','POST'])

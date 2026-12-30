@@ -17,7 +17,7 @@ func run() -> void:
         {"room_id": 42,"room_name":"Practice room","player_count":2,"outcome":"in_progress","room_created_at":"2026-12-29T10:00:00Z","can_resume":true},
         {"room_id": 41,"room_name":"Finished room","player_count":2,"outcome":"won","room_created_at":"2026-12-28T10:00:00Z","can_resume":false}
     ])
-    check(panel.history_rows.get_child_count() == 3, "Two history results; only active room has a resume action")
+    check(panel.history_rows.get_child_count() == 4, "Two history results with resume or result actions")
     check("RESUME ROOM #42" == panel.history_rows.get_child(1).text, "Resume control targets correct room")
     panel.logout_player()
     check(panel.history_rows.get_child_count() == 0 and panel.active_room == 0 and panel.online_board.state.is_empty(), "Account logout clears private match display")

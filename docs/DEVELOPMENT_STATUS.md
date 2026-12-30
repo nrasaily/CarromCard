@@ -23,13 +23,58 @@ The 26 saved setup and upgrade scripts were replayed in an isolated working dire
 - No live production deployment, store approvals, purchases, or public release.
 - Godot editor import reported engine snapshot-directory and null-image warnings/errors during headless startup, but scripts and scene smoke returned success. Visual asset rendering still needs device review.
 
+## Continuation increment (December 29, 2026)
+
+Implemented and locally tested:
+- Server-owned turn clock and timeout, revisions, idempotent shot retries, bounded
+  shot replays, authenticated WebSocket revision hints, automatic resynchronization,
+  and consensual rematches with history preserved.
+- Per-capacity matchmaking database gate, blocked/inactive player checks,
+  retryable database errors, no-store API responses, short-lived WebSocket
+  authentication, production settings requiring PostgreSQL/Redis/strong secret
+  and explicit hosts, HTTPS-only remote client transport.
+- Private player reports and password-confirmed/cancellable deletion requests.
+  Actual account erasure is not implemented.
+- Starter menu, tutorial and basic-control translations in English, Nepali,
+  Hindi, Spanish, Simplified Chinese and Arabic. Secondary screens and server
+  errors remain incompletely translated; typography/RTL and accessibility need
+  real-device inspection.
+- Migration 0008 adds matchmaking gates, reports and deletion requests.
+  Existing application data is not deliberately modified by the migration.
+
+Verification on disposable cloud development data:
+- 77 Django tests passed; no pending model migrations detected.
+- 9 Godot headless test scripts passed 145 checks; scene smoke passed.
+  Headless import exited successfully but emitted snapshot-directory and
+  null-image engine messages; visual assets require real-device review.
+- 15 live loopback ASGI checks passed, with separate synthetic accounts and
+  a temporary SQLite database: registration, login/refresh, invitations,
+  ready/shot/retry, WebSocket, reconnect, private hands/history, reporting,
+  deletion request/cancellation and wallet preservation.
+- Production configuration check with fixture settings had two HSTS warnings
+  (subdomain coverage and preload intentionally deferred); no live PostgreSQL,
+  Redis, TLS endpoint, platform export, or real-device test was performed.
+
 ## Remaining priorities
 
-1. Compare the reconstructed branch against the actual Mac project. Preserve any later files, app data, database and migration history. Verify rules and complete local visual/physics testing.
-2. Online match completeness: live 2–8 device tests, consistent shot animation/simulation, robust reconnection, stall/timeout recovery, rematch scheduling, results and rankings integrity.
-3. Security/reliability: production HTTPS/WSS configuration, PostgreSQL concurrency/migration validation, Redis channels/presence, anti-cheat/load tests, rate limits, account lifecycle, privacy, moderation/reporting, backups and observability.
-4. Product polish: responsive mobile controls, accessibility, tutorial, translations, performance, native voice if desired.
-5. Platform readiness: test exported iOS, Android, web, macOS, Windows and Linux builds; configure signing, identifiers, store assets and privacy/terms.
-6. Payments only after sandbox store validation, server-side receipt verification and compliance. Existing coins/gifts are virtual demo functionality, not a real-money game.
+1. Compare the recovered branch and regenerated migrations (including 0008)
+   against the actual Mac project before merging or migrating real data.
+   Preserve newer local changes, accounts and user records.
+2. Confirm the provisional rules, including neutral coin mapping, simultaneous
+   finishes, 90-second timeout without penalty for new matches, timeout
+   processing by active clients, and free private rematch with rotated starter.
+   Test real 2–8 client synchronization, physics, restart, latency and network
+   interruption. Consider a background timeout worker and monitor performance.
+3. Test PostgreSQL concurrency, Redis multi-worker operation, production
+   HTTPS/WSS, token/session lifecycle, observability, backups and restore,
+   abuse/load handling. Establish moderation operations and actual account
+   deletion/anonymization with session revocation; review privacy/terms.
+4. Complete localization, accessibility, responsive visual polish, and native
+   voice if required (browser pilot only). No real purchases, cash-out or
+   wagering. Store purchases require sandbox products and receipt verification.
+5. Build and verify iOS, Android, web, macOS, Windows and Linux exports; configure
+   signing, store assets, identifiers and store review before distribution.
 
-Keep this branch separate from the owner's current local work until the merge comparison is complete.
+Keep this branch separate from the owner's current local work until the merge
+comparison is complete. See [online reliability](ONLINE_RELIABILITY.md),
+[account safety](ACCOUNT_SAFETY.md) and [release checklist](DEPLOYMENT_AND_PLATFORM_CHECKLIST.md).
